@@ -60,6 +60,12 @@ extern "C" {
                                      @"com.microsoft.edgemac.Dev", @"com.microsoft.edgemac.Beta", @"com.microsoft.Edge.Dev", @"com.microsoft.Edge",
                                      @"dev.herdr."]; //prefix only: an exact id would also enable the Chromium Shift+Left fix
     NSArray* _recommendWorkaroundDisabledApp = @[@"com.apple.Spotlight"];
+    //only these apps have inline suggestions that need the empty character (id prefix).
+    //Elsewhere it must not be sent: if it gets lost, its Backspace deletes a real letter ("cả" -> "ả")
+    NSArray* _recommendWorkaroundApp = @[@"com.apple.Safari", @"com.google.Chrome", @"org.chromium.Chromium",
+                                         @"com.microsoft.edgemac", @"com.microsoft.Edge", @"com.brave.Browser",
+                                         @"org.mozilla.", @"company.thebrowser.", @"com.operasoftware.",
+                                         @"com.vivaldi.Vivaldi", @"com.coccoc.", @"com.microsoft.Excel"];
     
     CGEventSourceRef myEventSource = NULL;
     vKeyHookState* pData;
@@ -217,9 +223,10 @@ extern "C" {
 
     BOOL shouldUseRecommendWorkaround(NSString* topApp) {
         if (!vFixRecommendBrowser) return false;
-        if (isSpotlightVisible()) return false;
-        if (topApp == nil) return true;
-        return ![_recommendWorkaroundDisabledApp containsObject:topApp];
+        for (NSString* app in _recommendWorkaroundApp) {
+            if ([topApp hasPrefix:app]) return !isSpotlightVisible();
+        }
+        return false;
     }
 
     BOOL shouldUseSelectionReplacement(NSString* topApp) {
@@ -533,15 +540,16 @@ extern "C" {
         
         _newEventDown = CGEventCreateKeyboardEvent(myEventSource, 0, true);
         _newEventUp = CGEventCreateKeyboardEvent(myEventSource, 0, false);
-        SetEventText(_newEventDown, _willContinuteSending ? 16 : _newCharSize - offset, _newCharString);
-        SetEventText(_newEventUp, _willContinuteSending ? 16 : _newCharSize - offset, _newCharString);
+        SetEventText(_newEventDown, _j, _newCharString);
+        SetEventText(_newEventUp, _j, _newCharString);
         CGEventTapPostEvent(_proxy, _newEventDown);
         CGEventTapPostEvent(_proxy, _newEventUp);
         CFRelease(_newEventDown);
         CFRelease(_newEventUp);
 
         if (_willContinuteSending) {
-            SendNewCharString(dataFromMacro, dataFromMacro ? _k : 16);
+            SendNewCharString(dataFromMacro, dataFromMacro ? _k : pData->newCharCount - 1 - _k);
+            return; //the last part has sent the control key
         }
         
         //the case when hCode is vRestore or vRestoreAndStartNewSession, the word is invalid and last key is control key such as TAB, LEFT ARROW, RIGHT ARROW,...
@@ -742,16 +750,12 @@ extern "C" {
             TISInputSourceRef isource = TISCopyCurrentKeyboardInputSource();
             if ( isource != NULL )
             {
-                CFArrayRef languages = (CFArrayRef) TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
-                
-                if (CFArrayGetCount(languages) > 0) {
-                    CFStringRef langRef = (CFStringRef)CFArrayGetValueAtIndex(languages, 0);
-                    NSString *currentLanguage = (__bridge NSString *)langRef;
-                    if(![currentLanguage isLike:@"en"]){
-                        return event;
-                    }
-                    CFRelease(langRef);
-                    CFRelease(isource);
+                //the languages belong to the input source: only the source itself is ours to release
+                NSArray *languages = (__bridge NSArray *)TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
+                BOOL isEnglish = languages.count == 0 || [languages[0] hasPrefix:@"en"];
+                CFRelease(isource);
+                if (!isEnglish) {
+                    return event;
                 }
             }
         }
