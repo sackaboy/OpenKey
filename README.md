@@ -17,10 +17,42 @@ Bộ gõ tiếng Việt mới cho macOS, sử dụng kỹ thuật `Backspace`. L
 ![Gõ tắt](https://raw.githubusercontent.com/tuyenvm/tuyenvm.github.io/master/images/openkey-macro.png "Macro")
 ![Chuyển mã](https://raw.githubusercontent.com/tuyenvm/tuyenvm.github.io/master/images/openkey-convert-tool.png "ConvertTool")
 
+## Phiên bản 2.0.11 cho macOS
+**[Tải OpenKey 2.0.11 (build 56)](Releases/OpenKey-2.0.11-build56.zip)** - chạy trên máy Intel (macOS 10.14 trở lên) và Apple Silicon (macOS 11 trở lên).
+
+### Đã sửa so với bản 2.0.5
+- **Mất chữ khi gõ nhanh:** nhấn phím dấu khi phím `A` chưa kịp nhả làm chữ bị nuốt hoặc bị xóa nhầm (`cả` thành `ả` ở bản 2.0.5, `là` thành `l` ở các bản 2.0.8 - 2.0.10).
+- **Đang dùng thì không gõ được tiếng Việt:** OpenKey tự hoạt động lại sau khi macOS tạm ngắt quyền nhận phím.
+- **Xung đột với bộ gõ tiếng Việt của macOS:** khi OpenKey đang bật tiếng Việt mà lỡ bấm `Ctrl + Space`, bàn phím tự trở về ABC thay vì hai bộ gõ xóa chữ của nhau.
+- **Không gõ được một số từ:** `chuỵch`, `truých`, `giữ` (gõ `gixw`),...
+- **Gõ tắt:** không còn chạy nhầm từ gõ tắt, dùng lại được ngay sau khi xuống dòng.
+- **Unicode tổ hợp:** không còn mất ký tự khi sửa dấu hoặc gõ từ dài.
+- **Spotlight:** gõ đúng tiếng Việt, kể cả trên macOS 27.
+- **Phím `Shift` còn giữ** không còn làm chữ có dấu biến thành `A` trong một số ứng dụng.
+
+### Thay đổi và tính năng mới
+- **Bật/tắt tiếng Việt áp dụng cho toàn bộ máy**, không còn riêng từng ứng dụng hay màn hình. Muốn dùng lại kiểu cũ, bật *Chuyển chế độ thông minh* trong Bảng điều khiển.
+- *Tự ghi nhớ bảng mã theo ứng dụng* hoạt động độc lập với *Chuyển chế độ thông minh*.
+- Thêm kiểu gõ Simple Telex 2.
+- Thêm tùy chọn tắt tiếng Việt khi bộ gõ hệ thống là ngôn ngữ khác tiếng Anh.
+- Nhiều tài khoản trên cùng một máy Mac có thể chạy OpenKey cùng lúc.
+
+### Lỗi đã biết
+- Khi bật Quick Telex, gõ `Nn` ra `ng` thay vì `Ng` (tương tự với `Cc`, `Tt`,...).
+
+### Cài đặt bản 2.0.11
+1. Thoát OpenKey đang chạy (bấm biểu tượng trên thanh menu, chọn *Thoát*).
+2. [Tải file zip](Releases/OpenKey-2.0.11-build56.zip), giải nén rồi kéo `OpenKey.app` vào thư mục `Applications`, chọn *Replace* nếu đã có bản cũ.
+3. Mở OpenKey. Bản này chưa được Apple xác thực, nên nếu macOS chặn, vào *System Settings -> Privacy & Security*, kéo xuống dưới rồi bấm *Open Anyway*.
+4. Cấp quyền tại *System Settings -> Privacy & Security -> Accessibility*. Nếu nâng cấp từ bản cũ, hãy **xóa mục OpenKey cũ** trong danh sách rồi thêm lại, vì quyền cũ thường không còn hiệu lực.
+5. Mở lại OpenKey và kiểm tra mục *Giới thiệu* ghi đúng phiên bản 2.0.11.
+
+Nếu vẫn gõ sai, hãy kiểm tra bộ gõ của macOS đang là *ABC* và không có bộ gõ tiếng Việt nào khác đang chạy.
+
 ## Hỗ trợ kiểu gõ
 - Telex
 - VNI
-- Simple Telex
+- Simple Telex 1, Simple Telex 2
 
 ## Bảng mã thông dụng:
 - Unicode (Unicode dựng sẵn).
@@ -48,7 +80,7 @@ Bộ gõ tiếng Việt mới cho macOS, sử dụng kỹ thuật `Backspace`. L
 - **Gõ tắt phụ âm cuối: g->ng, h->nh, k->ch** (On/Off) (Bản 1.6 về sau).
 - **Hiện biểu tượng trên thanh Dock** (On/Off) (Bản 2.0.1 về sau). Bấm vào icon trên thanh Dock sẽ mở nhanh Bảng điều khiển.
 - **Macro** - Tính năng gõ tắt vô cùng tiện lợi. Gõ tắt của macOS chỉ hỗ trợ 20 ký tự, còn OpenKey không giới hạn ký tự.
-- **Chuyển chế độ thông minh:** (On/Off) (Bản 1.2 về sau) - Bạn đang dùng chế độ gõ Tiếng Việt trên ứng dụng A, bạn chuyển qua ứng dụng B trước đó bạn dùng chế độ gõ Tiếng Anh, OpenKey sẽ tự động chuyển qua chế độ gõ Tiếng Anh cho bạn, khi bạn quay lại ứng dụng A, OpenKey tất nhiên sẽ chuyển lại chế độ gõ tiếng Việt, rất cơ động.
+- **Chuyển chế độ thông minh:** (On/Off) (Bản 1.2 về sau, mặc định tắt từ bản 2.0.11) - Bạn đang dùng chế độ gõ Tiếng Việt trên ứng dụng A, bạn chuyển qua ứng dụng B trước đó bạn dùng chế độ gõ Tiếng Anh, OpenKey sẽ tự động chuyển qua chế độ gõ Tiếng Anh cho bạn, khi bạn quay lại ứng dụng A, OpenKey tất nhiên sẽ chuyển lại chế độ gõ tiếng Việt, rất cơ động.
 - **Viết Hoa chữ cái đầu câu** (On/Off) (Bản 1.2 về sau) - Khi gõ văn bản dài, đôi khi bạn quên ghi hoa chữ cái đầu câu khi kết thúc một câu hoặc khi xuống hàng, tính năng này sẽ tự ghi hoa chữ cái đầu câu cho bạn, thật tuyệt vời.
 - **Chế độ “Gửi từng phím”:** (On/Off) (Bản 1.1 về sau) mặc định dùng kỹ thuật mới gửi dữ liệu 1 lần thay vì gửi nhiều lần cho chuỗi ký tự, nên nếu có ứng dụng nào không tương thích, hãy bật tính năng này lên, mặc định thì nên tắt vì kỹ thuật mới sẽ chạy nhanh hơn.
 - **Cập nhật tự động:** (Bản 1.3 về sau) tính năng hỗ trợ cập nhật phiên bản OpenKey mới nhất mỗi khi mở OpenKey hoặc tự check trong phần mục Giới thiệu.
@@ -60,7 +92,7 @@ Bộ gõ tiếng Việt mới cho macOS, sử dụng kỹ thuật `Backspace`. L
 [Changelog](https://github.com/tuyenvm/OpenKey/blob/master/CHANGELOG.md)
 
 ## Cài đặt:
-**Cài đặt thủ công:**  
+**Cài đặt thủ công:** (bản gốc của tác giả, xem [cách cài bản 2.0.11](#cài-đặt-bản-2011) ở trên)  
 Tải bản OpenKey mới nhất từ [đây](https://github.com/tuyenvm/OpenKey/releases/latest), mở file `dmg` ra rồi kéo thả `OpenKey.app` vào thư mục `Application`.
 
 **Cài bằng Homebrew:** (by nhymxu)  
