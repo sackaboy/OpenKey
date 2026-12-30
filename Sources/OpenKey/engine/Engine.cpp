@@ -539,6 +539,8 @@ Uint32 getCharacterCode(const Uint32& data) {
         }
         if (_codeTable[vCodeTable].find(key) == _codeTable[vCodeTable].end())
             return data; //not found
+        if (markElem < 0 || markElem >= _codeTable[vCodeTable][key].size())
+            return data; //this letter can not have a mark
         
         return _codeTable[vCodeTable][key][markElem] | CHAR_CODE_MASK;
     } else { //doesn't has mark
@@ -834,7 +836,10 @@ void insertAOE(const Uint16& data, const bool& isCaps) {
     findAndCalculateVowel();
     
     //remove W tone
+    int firstChanged = _index;
     for (ii = VSI; ii <= VEI; ii++) {
+        if ((TypingWord[ii] & TONEW_MASK) && ii < firstChanged)
+            firstChanged = ii;
         TypingWord[ii] &= ~TONEW_MASK;
     }
     
@@ -848,7 +853,7 @@ void insertAOE(const Uint16& data, const bool& isCaps) {
                 //restore and disable temporary
                 hCode = vRestore;
                 TypingWord[ii] &= ~TONE_MASK;
-                hData[_index - 1 - ii] = TypingWord[ii];
+                hData[_index - 1 - ii] = GET(TypingWord[ii]); //may still have a mark
                 //_index = 0;
                 if (data != KEY_O) //case thoòng
                     tempDisableKey = true;
@@ -865,6 +870,11 @@ void insertAOE(const Uint16& data, const bool& isCaps) {
             hData[_index - 1 - ii] = GET(TypingWord[ii]);
         }
     }
+    //also send the letters before it that lost their W tone
+    for (ii = _index - 1 - hBPC; ii >= firstChanged; ii--) {
+        hBPC++;
+        hData[_index - 1 - ii] = GET(TypingWord[ii]);
+    }
     hNCC = hBPC;
 }
 
@@ -872,6 +882,9 @@ void insertW(const Uint16& data, const bool& isCaps) {
     isRestoredW = false;
     
     findAndCalculateVowel();
+    
+    Uint32 oldWord[MAX_BUFF];
+    memcpy(oldWord, TypingWord, sizeof(oldWord));
     
     //remove ^ tone
     for (ii = VSI; ii <= VEI; ii++) {
@@ -889,8 +902,8 @@ void insertW(const Uint16& data, const bool& isCaps) {
             hCode = vRestore;
             
             for (ii = VSI; ii < _index; ii++) {
-                TypingWord[ii] &= ~TONEW_MASK;
-                hData[_index - 1 - ii] = GET(TypingWord[ii]) & ~STANDALONE_MASK;
+                TypingWord[ii] &= ~(TONEW_MASK | STANDALONE_MASK);
+                hData[_index - 1 - ii] = GET(TypingWord[ii]);
             }
             isRestoredW = true;
             tempDisableKey = true;
@@ -919,6 +932,7 @@ void insertW(const Uint16& data, const bool& isCaps) {
                 TypingWord[VSI+1] |= TONEW_MASK;
             } else {
                 //don't do anything
+                memcpy(TypingWord, oldWord, sizeof(oldWord));
                 tempDisableKey = true;
                 isChanged = false;
                 hCode = vDoNothing;
@@ -958,7 +972,7 @@ void insertW(const Uint16& data, const bool& isCaps) {
                     } else {
                         hCode = vRestore;
                         TypingWord[ii] &= ~TONEW_MASK;
-                        hData[_index - 1 - ii] = TypingWord[ii];
+                        hData[_index - 1 - ii] = GET(TypingWord[ii]); //may still have a mark
                         isRestoredW = true;
                         //_index++;
                     }
@@ -993,7 +1007,7 @@ void reverseLastStandaloneChar(const Uint32& keyCode, const bool& isCaps) {
 }
 
 void checkForStandaloneChar(const Uint16& data, const bool& isCaps, const Uint32& keyWillReverse) {
-    if (CHR(_index - 1) == keyWillReverse && TypingWord[_index - 1] & TONEW_MASK) {
+    if (_index > 0 && CHR(_index - 1) == keyWillReverse && TypingWord[_index - 1] & TONEW_MASK) {
         hCode = vWillProcess;
         hBPC = 1;
         hNCC = 1;
@@ -1174,8 +1188,10 @@ void handleMainKey(const Uint16& data, const bool& isCaps) {
                             break;
                         }
                     }
-                    if ((data == KEY_7 && CHR(VEI) == KEY_A && (VEI-1>=0 ? CHR(VEI-1) != KEY_U : true)) || (data == KEY_8 && (CHR(VEI) == KEY_O || CHR(VEI) == KEY_U)))
+                    if ((data == KEY_7 && CHR(VEI) == KEY_A && (VEI-1>=0 ? CHR(VEI-1) != KEY_U : true)) || (data == KEY_8 && (CHR(VEI) == KEY_O || CHR(VEI) == KEY_U))) {
+                        isChanged = false; //the number is typed as it is
                         break;
+                    }
                 }
                 insertW(keyForAEO, isCaps);
             }
@@ -1202,6 +1218,8 @@ void handleQuickTelex(const Uint16& data, const bool& isCaps) {
 }
 
 bool checkRestoreIfWrongSpelling(const int& handleCode) {
+    if (_stateIndex < _index) //went back to an older word: its keys are not known anymore
+        return false;
     for (ii = 0; ii < _index; ii++) {
         if (!IS_CONSONANT(CHR(ii)) &&
             (TypingWord[ii] & MARK_MASK || TypingWord[ii] & TONE_MASK || TypingWord[ii] & TONEW_MASK)) {
@@ -1361,7 +1379,12 @@ void vKeyHandleEvent(const vKeyEvent& event,
             vCheckSpelling = _useSpellCheckingBefore;
             _willTempOffEngine = false;
         } else if (hCode == vReplaceMaro || _hasHandleQuickConsonant) {
+            //the next key starts a new word, without a space in between
             _index = 0;
+            _stateIndex = 0;
+            tempDisableKey = false;
+            _hasHandledMacro = false;
+            _hasHandleQuickConsonant = false;
         }
         
         //insert key for macro function
@@ -1487,6 +1510,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
         if (!IS_SPECIALKEY(data) || tempDisableKey) { //do nothing
             if (vQuickTelex && IS_QUICK_TELEX_KEY(data)) {
                 handleQuickTelex(data, _isCaps);
+                if (vUseMacro)
+                    hMacroKey.push_back(TypingWord[_index - 1]);
                 return;
             } else {
                 hCode = vDoNothing;
@@ -1506,7 +1531,7 @@ void vKeyHandleEvent(const vKeyEvent& event,
             if (hCode == vDoNothing) {
                 checkGrammar(-1);
             } else {
-                checkGrammar(0);
+                checkGrammar(hBPC - hNCC); //a letter that was just added is not on the screen yet
             }
         }
         
@@ -1525,7 +1550,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
                         hMacroKey.pop_back();
                     }
                 }
-                for (i = _index - hBPC; i < hNCC + (_index - hBPC); i++) {
+                //what was sent is the end of the word; a restore also adds the pressed key
+                for (i = max(0, _index - hNCC - (hCode == vRestore ? 1 : 0)); i < _index; i++) {
                     hMacroKey.push_back(TypingWord[i]);
                 }
             }
