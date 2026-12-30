@@ -94,6 +94,35 @@ extern "C" {
     
     NSString* _frontMostApp = @"UnknownApp";
     
+    /**
+     * The input method of macOS that types Vietnamese (not a plain keyboard layout).
+     */
+    BOOL isVietnameseInputMethod(TISInputSourceRef isource) {
+        //both belong to the input source: they are not ours to release
+        NSArray *languages = (__bridge NSArray *)TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
+        NSString *sourceType = (__bridge NSString *)TISGetInputSourceProperty(isource, kTISPropertyInputSourceType);
+        return languages.count > 0 && [languages[0] hasPrefix:@"vi"]
+            && ![sourceType isEqualToString:(__bridge NSString *)kTISTypeKeyboardLayout];
+    }
+
+    /**
+     * Two input methods on the same word delete each other's letters, and Ctrl+Space selects the one of
+     * macOS by accident: while OpenKey types Vietnamese, go back to the keyboard layout used before.
+     */
+    void leaveVietnameseInputMethod() {
+        if (vLanguage == 0) return;
+        TISInputSourceRef isource = TISCopyCurrentKeyboardInputSource();
+        if (isource == NULL) return;
+        if (isVietnameseInputMethod(isource)) {
+            TISInputSourceRef layout = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+            if (layout != NULL) {
+                TISSelectInputSource(layout);
+                CFRelease(layout);
+            }
+        }
+        CFRelease(isource);
+    }
+
     void OpenKeyInit() {
         //load saved data
         vFreeMark = 0;//(int)[[NSUserDefaults standardUserDefaults] integerForKey:@"FreeMark"];
@@ -150,6 +179,18 @@ extern "C" {
         if (convertToolHotKey == 0) {
             convertToolHotKey = EMPTY_HOTKEY;
         }
+        
+        //this function runs again after each wake up
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            [[NSDistributedNotificationCenter defaultCenter] addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
+                                                                         object:nil
+                                                                          queue:[NSOperationQueue mainQueue]
+                                                                     usingBlock:^(NSNotification *note) {
+                leaveVietnameseInputMethod();
+            }];
+        });
+        leaveVietnameseInputMethod();
     }
     
     void RequestNewSession() {
@@ -243,21 +284,16 @@ extern "C" {
     void OnActiveAppChanged() { //use for smart switch key; improved on Sep 28th, 2019
         queryFrontMostApp();
         _languageTemp = getAppInputMethodStatus(string(_frontMostApp.UTF8String), vLanguage | (vCodeTable << 1));
-        if ((_languageTemp & 0x01) != vLanguage) { //for input method
-            if (_languageTemp != -1) {
-                vLanguage = _languageTemp;
-                [appDelegate onImputMethodChanged:NO];
-                startNewSession();
-            } else {
-                saveSmartSwitchKeyData();
-            }
+        if (_languageTemp == -1) { //first time in this app
+            saveSmartSwitchKeyData();
+            return;
+        }
+        if (vUseSmartSwitchKey && (_languageTemp & 0x01) != vLanguage) { //for input method
+            [appDelegate onImputMethodChanged:NO];
+            startNewSession();
         }
         if (vRememberCode && (_languageTemp >> 1) != vCodeTable) { //for remember table code feature
-            if (_languageTemp != -1) {
-                [appDelegate onCodeTableChanged:(_languageTemp >> 1)];
-            } else {
-                saveSmartSwitchKeyData();
-            }
+            [appDelegate onCodeTableChanged:(_languageTemp >> 1)];
         }
     }
     
@@ -271,6 +307,7 @@ extern "C" {
     }
     
     void OnInputMethodChanged() {
+        leaveVietnameseInputMethod();
         if (vUseSmartSwitchKey) {
             queryFrontMostApp();
             setAppInputMethodStatus(string(_frontMostApp.UTF8String), vLanguage | (vCodeTable << 1));
@@ -289,7 +326,20 @@ extern "C" {
     static inline void SetEventText(CGEventRef ev, UniCharCount length, const UniChar *text) {
         // Text events use key code 0 (A): a leftover Shift makes key-code based apps such as Herdr type "A".
         CGEventSetFlags(ev, kCGEventFlagMaskNonCoalesced);
+        CGEventSetIntegerValueField(ev, kCGKeyboardEventAutorepeat, 0);
         CGEventKeyboardSetUnicodeString(ev, length, text);
+    }
+
+    /**
+     * Text events use key code 0 (A). When the A key is still held down (fast typing: "as", "af"...),
+     * macOS marks them as its auto repeat and apps drop the letter ("là" -> "l"). Release it first.
+     */
+    void ReleaseTextKey() {
+        if (!CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, 0)) return;
+        CGEventRef eventUp = CGEventCreateKeyboardEvent(myEventSource, 0, false);
+        CGEventSetFlags(eventUp, kCGEventFlagMaskNonCoalesced);
+        CGEventTapPostEvent(_proxy, eventUp);
+        CFRelease(eventUp);
     }
 
     void SendPureCharacter(const Uint16& ch) {
@@ -588,6 +638,8 @@ extern "C" {
     }
     
     void handleMacro() {
+        ReleaseTextKey();
+        
         //fix autocomplete
         if (shouldUseRecommendWorkaround(FRONT_APP)) {
             SendEmptyCharacter();
@@ -638,6 +690,20 @@ extern "C" {
         NSString *kbLayoutCompatKeyString = kbLayoutCompatEvent.charactersIgnoringModifiers;
         return ConvertKeyStringToKeyCode(kbLayoutCompatKeyString,
                                          fallbackKeyCode);
+    }
+
+    /**
+     * The keys that OpenKey must not touch.
+     */
+    BOOL shouldLeaveToInputSource() {
+        TISInputSourceRef isource = TISCopyCurrentKeyboardInputSource();
+        if (isource == NULL) return false;
+        NSArray *languages = (__bridge NSArray *)TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
+        NSString *language = languages.count > 0 ? languages[0] : @"en";
+        BOOL isVietnamese = isVietnameseInputMethod(isource); //until leaveVietnameseInputMethod() took effect
+        CFRelease(isource);
+        //"turn off Vietnamese when in other language" mode
+        return isVietnamese || (vOtherLanguage && ![language hasPrefix:@"en"]);
     }
 
     /**
@@ -745,19 +811,9 @@ extern "C" {
             return event;
         }
 
-        //if "turn off Vietnamese when in other language" mode on
-        if(vOtherLanguage){
-            TISInputSourceRef isource = TISCopyCurrentKeyboardInputSource();
-            if ( isource != NULL )
-            {
-                //the languages belong to the input source: only the source itself is ours to release
-                NSArray *languages = (__bridge NSArray *)TISGetInputSourceProperty(isource, kTISPropertyInputSourceLanguages);
-                BOOL isEnglish = languages.count == 0 || [languages[0] hasPrefix:@"en"];
-                CFRelease(isource);
-                if (!isEnglish) {
-                    return event;
-                }
-            }
+        if (type == kCGEventKeyDown && shouldLeaveToInputSource()) {
+            RequestNewSession(); //what is typed meanwhile is not known here
+            return event;
         }
         
         //handle keyboard
@@ -788,6 +844,7 @@ extern "C" {
                 }
                 return event;
             } else if (pData->code == vWillProcess || pData->code == vRestore || pData->code == vRestoreAndStartNewSession) { //handle result signal
+                ReleaseTextKey();
                 
                 //fix autocomplete
                 if (shouldUseRecommendWorkaround(FRONT_APP) && pData->extCode != 4) {
